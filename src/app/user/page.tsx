@@ -4,8 +4,9 @@ import { useState } from "react"
 import Image from "next/image"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
-import { signInWithEmailAndPassword, createUserWithEmailAndPassword, signInWithPopup, GoogleAuthProvider } from "firebase/auth"
-import { firebaseAuth } from "@/lib/firebase/client"
+import { signInWithEmailAndPassword, createUserWithEmailAndPassword, signInWithPopup, GoogleAuthProvider, User as FirebaseUser } from "firebase/auth"
+import { firebaseAuth, firebaseDb } from "@/lib/firebase/client"
+import { doc, setDoc, getDoc, serverTimestamp } from "firebase/firestore"
 import { Button } from "@/components/ui/button"
 import { Mail, Lock, User, ArrowLeft, Store } from "lucide-react"
 
@@ -18,6 +19,57 @@ export default function UserPage() {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState("")
 
+  // Función helper para crear/verificar documento de usuario en Firestore
+  const ensureUserDocument = async (user: FirebaseUser, additionalData?: { displayName?: string }) => {
+    console.log("🔍 ensureUserDocument - Iniciando", {
+      uid: user.uid,
+      email: user.email,
+      displayName: user.displayName,
+      photoURL: user.photoURL,
+      additionalData
+    })
+
+    const userDocRef = doc(firebaseDb, "users", user.uid)
+    const userDocSnap = await getDoc(userDocRef)
+
+    // Solo crear el documento si no existe
+    if (!userDocSnap.exists()) {
+      console.log("📝 Creando nuevo documento de usuario")
+      const userData = {
+        email: user.email || "",
+        displayName: additionalData?.displayName || user.displayName || "",
+        phone: user.phoneNumber || "",
+        photoURL: user.photoURL || "",
+        role: "",
+        createdAt: serverTimestamp(),
+        addresses: [],
+      }
+      console.log("📤 Datos a guardar:", userData)
+      await setDoc(userDocRef, userData)
+      console.log("✅ Documento creado exitosamente")
+    } else {
+      console.log("📋 Documento ya existe, verificando photoURL")
+      const existingData = userDocSnap.data()
+      console.log("📊 Datos existentes:", {
+        tienePhotoURL: !!existingData.photoURL,
+        photoURLExistente: existingData.photoURL,
+        photoURLUsuario: user.photoURL
+      })
+      
+      // Si el documento existe pero no tiene photoURL y el usuario sí lo tiene, actualizarlo
+      if (!existingData.photoURL && user.photoURL) {
+        console.log("🔄 Actualizando photoURL en documento existente")
+        await setDoc(userDocRef, {
+          ...existingData,
+          photoURL: user.photoURL,
+        }, { merge: true })
+        console.log("✅ photoURL actualizado")
+      } else {
+        console.log("ℹ️ No se necesita actualizar photoURL")
+      }
+    }
+  }
+
   const handleEmailAuth = async (e: React.FormEvent) => {
     e.preventDefault()
     setError("")
@@ -28,7 +80,13 @@ export default function UserPage() {
         await signInWithEmailAndPassword(firebaseAuth, email, password)
         router.push("/store")
       } else {
-        await createUserWithEmailAndPassword(firebaseAuth, email, password)
+        // Crear usuario en Authentication
+        const userCredential = await createUserWithEmailAndPassword(firebaseAuth, email, password)
+        const user = userCredential.user
+
+        // Crear documento en Firestore usando la función helper
+        await ensureUserDocument(user, { displayName: name })
+
         router.push("/store")
       }
     } catch (err: any) {
@@ -44,10 +102,16 @@ export default function UserPage() {
 
     try {
       const provider = new GoogleAuthProvider()
-      await signInWithPopup(firebaseAuth, provider)
+      const userCredential = await signInWithPopup(firebaseAuth, provider)
+      const user = userCredential.user
+
+      // Crear documento en Firestore usando la función helper
+      await ensureUserDocument(user)
+
       router.push("/store")
     } catch (err: any) {
       setError(err.message || "Error al autenticar con Google")
+    } finally {
       setLoading(false)
     }
   }
@@ -138,7 +202,7 @@ export default function UserPage() {
                     type="text"
                     value={name}
                     onChange={(e) => setName(e.target.value)}
-                    className="w-full pl-10 pr-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#dc2626] focus:border-transparent font-[var(--font-playfair)]"
+                    className="w-full pl-10 pr-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#dc2626] focus:border-transparent font-[var(--font-playfair)] text-gray-900"
                     placeholder="Tu nombre"
                   />
                 </div>
@@ -156,7 +220,7 @@ export default function UserPage() {
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   required
-                  className="w-full pl-10 pr-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#dc2626] focus:border-transparent font-[var(--font-playfair)]"
+                  className="w-full pl-10 pr-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#dc2626] focus:border-transparent font-[var(--font-playfair)] text-gray-900"
                   placeholder="tu@email.com"
                 />
               </div>
@@ -173,7 +237,7 @@ export default function UserPage() {
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   required
-                  className="w-full pl-10 pr-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#dc2626] focus:border-transparent font-[var(--font-playfair)]"
+                  className="w-full pl-10 pr-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#dc2626] focus:border-transparent font-[var(--font-playfair)] text-gray-900"
                   placeholder="••••••••"
                 />
               </div>
@@ -203,7 +267,7 @@ export default function UserPage() {
             onClick={handleGoogleSignIn}
             disabled={loading}
             variant="outline"
-            className="w-full border-2 border-gray-300 hover:border-[#dc2626] hover:bg-gray-50 py-3 rounded-lg font-[var(--font-playfair)]"
+            className="w-full border-2 border-gray-300 hover:border-[#dc2626] hover:bg-gray-50 py-3 rounded-lg font-[var(--font-playfair)] text-gray-700 hover:text-gray-900"
           >
             <svg className="w-5 h-5 mr-2" viewBox="0 0 24 24">
               <path

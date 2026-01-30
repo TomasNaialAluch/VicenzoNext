@@ -248,7 +248,29 @@ export default function CartPage() {
   const handleFinalizeOrder = async () => {
     if (!user) return
     
-    // Validaciones
+    // Validación de teléfono
+    if (!userPhone || userPhone.trim() === "") {
+      await showModal({
+        title: "Teléfono requerido",
+        description: "Por favor completa tu número de teléfono. Puedes editarlo aquí mismo o ir a tu perfil para guardarlo.",
+        confirmText: "Aceptar",
+        cancelText: undefined,
+      })
+      return
+    }
+
+    // Validación de dirección
+    if (addresses.length === 0) {
+      await showModal({
+        title: "Dirección requerida",
+        description: "Necesitas agregar una dirección de entrega para completar tu pedido. Por favor ve a tu perfil y agrega una dirección.",
+        confirmText: "Ir a mi perfil",
+        cancelText: "Cancelar",
+        onConfirm: () => router.push("/userprofile"),
+      })
+      return
+    }
+
     if (addresses.length > 0 && !selectedAddressId) {
       await showModal({
         title: "Dirección requerida",
@@ -275,6 +297,18 @@ export default function CartPage() {
       const orderNumber = generateOrderNumber()
       const selectedAddress = addresses.find(addr => addr.id === selectedAddressId)
 
+      // Validación final de seguridad
+      if (!selectedAddress) {
+        await showModal({
+          title: "Error",
+          description: "No se pudo encontrar la dirección seleccionada. Por favor intenta nuevamente.",
+          confirmText: "Aceptar",
+          cancelText: undefined,
+        })
+        setIsProcessing(false)
+        return
+      }
+
       // Crear el pedido en Firestore
       const orderData: any = {
         userId: user.uid,
@@ -298,17 +332,13 @@ export default function CartPage() {
         }),
         subtotal,
         total: subtotal, // Por ahora sin envío
-        phone: userPhone || "",
+        phone: userPhone,
+        address: selectedAddress,
         deliveryDate,
         deliveryTime,
         status: "pending",
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
-      }
-      
-      // Solo agregar address si existe
-      if (selectedAddress) {
-        orderData.address = selectedAddress
       }
 
       const ordersRef = collection(firebaseDb, "orders")
@@ -487,7 +517,7 @@ export default function CartPage() {
                   <div className="space-y-2 mb-4 pb-4 border-b border-gray-200">
                     <Label className="font-[var(--font-playfair)] text-sm font-semibold text-gray-700 flex items-center gap-2">
                       <Phone className="h-4 w-4 text-[#dc2626]" />
-                      Teléfono de contacto
+                      Teléfono de contacto <span className="text-red-500">*</span>
                     </Label>
                     {isEditingPhone ? (
                       <div className="flex gap-2">
@@ -515,18 +545,25 @@ export default function CartPage() {
                         </Button>
                       </div>
                     ) : (
-                      <div className="flex items-center justify-between p-2 bg-gray-50 rounded-md">
-                        <p className="font-[var(--font-playfair)] text-sm text-gray-700">
-                          {userPhone || "No especificado"}
-                        </p>
-                        <Button
-                          onClick={() => setIsEditingPhone(true)}
-                          variant="ghost"
-                          size="sm"
-                          className="text-[#dc2626] hover:text-[#dc2626]/80 hover:bg-[#dc2626]/10"
-                        >
-                          <Edit className="h-4 w-4" />
-                        </Button>
+                      <div className="space-y-2">
+                        <div className={`flex items-center justify-between p-2 rounded-md ${!userPhone || userPhone.trim() === "" ? "bg-red-50 border border-red-200" : "bg-gray-50"}`}>
+                          <p className={`font-[var(--font-playfair)] text-sm ${!userPhone || userPhone.trim() === "" ? "text-red-700 font-semibold" : "text-gray-700"}`}>
+                            {userPhone || "No especificado - Requerido"}
+                          </p>
+                          <Button
+                            onClick={() => setIsEditingPhone(true)}
+                            variant="ghost"
+                            size="sm"
+                            className="text-[#dc2626] hover:text-[#dc2626]/80 hover:bg-[#dc2626]/10"
+                          >
+                            <Edit className="h-4 w-4" />
+                          </Button>
+                        </div>
+                        {(!userPhone || userPhone.trim() === "") && (
+                          <p className="font-[var(--font-playfair)] text-xs text-red-600">
+                            Haz clic en el ícono de editar para agregar tu teléfono
+                          </p>
+                        )}
                       </div>
                     )}
                   </div>
@@ -537,7 +574,7 @@ export default function CartPage() {
                   <div className="space-y-3 mb-4">
                     <Label htmlFor="address" className="font-[var(--font-playfair)] text-sm font-semibold text-gray-700 flex items-center gap-2">
                       <MapPin className="h-4 w-4 text-[#dc2626]" />
-                      Dirección de entrega
+                      Dirección de entrega <span className="text-red-500">*</span>
                     </Label>
                     <select
                       id="address"
@@ -568,9 +605,12 @@ export default function CartPage() {
                     )}
                   </div>
                 ) : user ? (
-                  <div className="mb-4 p-4 bg-yellow-50 border border-yellow-200 rounded-lg">
-                    <p className="font-[var(--font-playfair)] text-sm text-yellow-800 mb-2">
-                      No tienes direcciones guardadas
+                  <div className="mb-4 p-4 bg-red-50 border border-red-200 rounded-lg">
+                    <p className="font-[var(--font-playfair)] text-sm font-semibold text-red-800 mb-2">
+                      Dirección de entrega requerida <span className="text-red-500">*</span>
+                    </p>
+                    <p className="font-[var(--font-playfair)] text-xs text-red-700 mb-3">
+                      Necesitas agregar una dirección de entrega para completar tu pedido.
                     </p>
                     <Link href="/userprofile">
                       <Button
@@ -578,7 +618,7 @@ export default function CartPage() {
                         size="sm"
                         className="w-full border-[#dc2626] text-[#dc2626] hover:bg-[#dc2626]/10 font-[var(--font-playfair)]"
                       >
-                        Agregar Dirección
+                        Ir a mi perfil para agregar dirección
                       </Button>
                     </Link>
                   </div>
@@ -643,13 +683,17 @@ export default function CartPage() {
                 <Button
                   onClick={handleFinalizeOrder}
                   className="w-full bg-[#dc2626] hover:bg-[#dc2626]/90 text-white py-2.5 md:py-3 rounded-lg font-[var(--font-playfair)] font-semibold text-base md:text-lg disabled:opacity-50 disabled:cursor-not-allowed"
-                  disabled={!user || (user && addresses.length > 0 && !selectedAddressId) || !deliveryDate || !deliveryTime || isProcessing}
+                  disabled={!user || !userPhone || userPhone.trim() === "" || addresses.length === 0 || (user && addresses.length > 0 && !selectedAddressId) || !deliveryDate || !deliveryTime || isProcessing}
                 >
                   <span className="text-sm md:text-base">
                     {isProcessing
                       ? "Procesando..."
                       : !user 
                       ? "Inicia sesión para continuar"
+                      : !userPhone || userPhone.trim() === ""
+                      ? "Completa tu teléfono"
+                      : addresses.length === 0
+                      ? "Agrega una dirección"
                       : user && addresses.length > 0 && !selectedAddressId
                       ? "Selecciona una dirección"
                       : !deliveryDate || !deliveryTime

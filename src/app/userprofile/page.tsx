@@ -106,11 +106,24 @@ export default function UserProfilePage() {
     }
 
     try {
+      console.log("🔍 loadUserData - Cargando datos del usuario", {
+        uid: user.uid,
+        email: user.email,
+        displayName: user.displayName,
+        photoURL: user.photoURL
+      })
+
       const userDocRef = doc(firebaseDb, "users", user.uid)
       const userDocSnap = await getDoc(userDocRef)
       
       if (userDocSnap.exists()) {
         const data = userDocSnap.data() as UserData
+        console.log("📋 Datos del documento en Firestore:", {
+          email: data.email,
+          displayName: data.displayName,
+          photoURL: data.photoURL,
+          tienePhotoURL: !!data.photoURL
+        })
         setUserData(data)
         setFormData({
           displayName: data.displayName || user.displayName || "",
@@ -119,6 +132,7 @@ export default function UserProfilePage() {
           type: data.type || "home",
         })
       } else {
+        console.log("⚠️ No existe documento en Firestore, usando datos de Auth")
         // Si no existe el documento, inicializar con datos de Auth
         setFormData({
           displayName: user.displayName || "",
@@ -128,7 +142,7 @@ export default function UserProfilePage() {
         })
       }
     } catch (error) {
-      console.error("Error cargando datos del usuario:", error)
+      console.error("❌ Error cargando datos del usuario:", error)
     } finally {
       setLoading(false)
     }
@@ -364,6 +378,14 @@ export default function UserProfilePage() {
   const photoURL = userData?.photoURL || user.photoURL || ""
   const addresses = userData?.addresses || []
 
+  console.log("🖼️ PhotoURL calculado para mostrar:", {
+    photoURLFinal: photoURL,
+    userDataPhotoURL: userData?.photoURL,
+    userPhotoURL: user?.photoURL,
+    tieneUserData: !!userData,
+    tienePhotoURL: !!photoURL
+  })
+
   return (
     <div className="min-h-screen bg-[#f5f5dc]">
       {/* Botón flotante de volver a la tienda */}
@@ -400,13 +422,19 @@ export default function UserProfilePage() {
             <div className="text-center mb-8 pb-8 border-b border-gray-200">
               <div className="relative inline-block mb-4">
                 {photoURL ? (
-                  <Image
+                  <img
                     src={photoURL}
                     alt={displayName}
                     width={120}
                     height={120}
-                    className="rounded-full mx-auto border-4 border-[#dc2626]"
-                    unoptimized={photoURL.startsWith('http')}
+                    className="rounded-full mx-auto border-4 border-[#dc2626] w-[120px] h-[120px] object-cover"
+                    onError={(e) => {
+                      console.error("❌ Error cargando imagen:", photoURL)
+                      e.currentTarget.style.display = 'none'
+                    }}
+                    onLoad={() => {
+                      console.log("✅ Imagen cargada exitosamente:", photoURL)
+                    }}
                   />
                 ) : (
                   <div className="w-30 h-30 rounded-full bg-[#dc2626] flex items-center justify-center mx-auto border-4 border-[#dc2626]">
